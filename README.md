@@ -20,3 +20,5 @@ scripts\build-exe.bat
 ```
 
 The packaged application is written to `dist\Halation`.
+
+<img width="1919" height="1079" alt="immagine" src="https://github.com/user-attachments/assets/536ee061-34bc-4591-8455-d5f0c3f2c3fa" />
