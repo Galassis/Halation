@@ -6,13 +6,13 @@ public final class Theme {
     public static final Color BACKGROUND = Color.rgb(23, 23, 24);
     public static final Color CHROME = Color.rgb(31, 31, 32);
     public static final Color MENU = Color.rgb(37, 37, 39);
-    public static final Color PANEL = Color.rgb(42, 42, 45);
-    public static final Color PANEL_RAISED = Color.rgb(53, 53, 57);
+    public static final Color PANEL = Color.rgb(42, 42, 42);
+    public static final Color PANEL_RAISED = Color.rgb(58, 58, 58);
     public static final Color VIEWER = Color.rgb(12, 12, 13);
-    public static final Color BORDER = Color.rgb(66, 66, 70);
-    public static final Color TEXT_PRIMARY = Color.rgb(232, 232, 234);
-    public static final Color TEXT_MUTED = Color.rgb(157, 157, 164);
-    public static final Color ACCENT = Color.rgb(74, 136, 221);
+    public static final Color BORDER = Color.rgb(58, 58, 58);
+    public static final Color TEXT_PRIMARY = Color.rgb(224, 224, 224);
+    public static final Color TEXT_MUTED = Color.rgb(150, 150, 150);
+    public static final Color ACCENT = Color.rgb(76, 175, 80);
     public static final String FONT = "Segoe UI";
 
     private Theme() {
@@ -72,6 +72,30 @@ public final class Theme {
                 /* Text fields */
                 ".text-field { -fx-background-color: " + rgb(BACKGROUND) + "; -fx-text-fill: " + rgb(TEXT_PRIMARY) + "; -fx-border-color: " + rgb(BORDER) + "; -fx-padding: 4; -fx-font-family: '" + FONT + "'; }" +
                 ".text-field:focused { -fx-border-color: " + rgb(ACCENT) + "; }" +
+                /* Lists */
+                ".list-view { -fx-background-color: " + rgb(BACKGROUND) + "; -fx-border-color: " + rgb(BORDER) + "; -fx-control-inner-background: " + rgb(BACKGROUND) + "; }" +
+                ".list-cell { -fx-background-color: transparent; -fx-text-fill: " + rgb(TEXT_PRIMARY) + "; -fx-font-family: '" + FONT + "'; -fx-font-size: 12px; }" +
+                ".list-cell:filled:hover { -fx-background-color: " + rgb(PANEL_RAISED) + "; }" +
+                ".list-cell:filled:selected { -fx-background-color: " + rgb(ACCENT) + "; -fx-text-fill: white; }" +
+                /* Buttons, toggles, combos, sliders: same look as the Home screen */
+                ".button, .toggle-button { -fx-background-color: " + rgb(PANEL_RAISED) + "; -fx-text-fill: " + rgb(TEXT_PRIMARY) + "; -fx-background-radius: 8; -fx-font-family: '" + FONT + "'; -fx-font-size: 12px; -fx-font-weight: 600; -fx-padding: 6 13 6 13; -fx-cursor: hand; -fx-border-color: transparent; -fx-border-radius: 8; }" +
+                ".button:hover, .toggle-button:hover { -fx-background-color: rgb(70,70,70); }" +
+                ".button:pressed { -fx-background-color: rgb(50,50,50); }" +
+                ".button.primary { -fx-background-color: " + rgb(ACCENT) + "; -fx-text-fill: white; -fx-padding: 9 18 9 18; -fx-font-size: 13px; }" +
+                ".button.primary:hover { -fx-background-color: rgb(92,190,96); }" +
+                ".toggle-button:selected { -fx-background-color: " + rgb(ACCENT) + "; -fx-text-fill: white; }" +
+                ".button:focused, .toggle-button:focused { -fx-background-insets: 0; }" +
+                ".combo-box-base { -fx-background-color: rgb(30,30,30); -fx-background-radius: 6; -fx-border-color: " + rgb(BORDER) + "; -fx-border-radius: 6; }" +
+                ".combo-box-base:hover { -fx-border-color: " + rgb(ACCENT) + "; }" +
+                ".combo-box .list-cell { -fx-text-fill: " + rgb(TEXT_PRIMARY) + "; -fx-background-color: transparent; }" +
+                ".combo-box-popup .list-view { -fx-background-color: " + rgb(MENU) + "; -fx-background-radius: 6; }" +
+                ".slider .track { -fx-background-color: rgb(70,70,70); -fx-background-radius: 3; -fx-pref-height: 3; -fx-padding: 1; }" +
+                ".slider .thumb { -fx-background-color: rgb(235,235,235); -fx-background-radius: 8; -fx-background-insets: 0; -fx-padding: 5; }" +
+                ".slider:hover .thumb { -fx-background-color: " + rgb(ACCENT) + "; }" +
+                ".text-field { -fx-background-radius: 6; -fx-border-radius: 6; }" +
+                ".scroll-pane { -fx-background-color: transparent; }" +
+                ".scroll-pane > .viewport { -fx-background-color: transparent; }" +
+                ".alert .dialog-pane, .dialog-pane { -fx-background-radius: 10; }" +
                 /* Tooltips */
                 ".tooltip { -fx-background-color: " + rgb(CHROME) + "; -fx-text-fill: " + rgb(TEXT_PRIMARY) + "; -fx-font-family: '" + FONT + "'; -fx-font-size: 11px; -fx-border-color: " + rgb(BORDER) + "; }";
         try {

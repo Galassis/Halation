@@ -17,6 +17,11 @@ public final class UndoManager {
         redoStack.clear();
     }
 
+    public void clear() {
+        undoStack.clear();
+        redoStack.clear();
+    }
+
     public void undo() {
         if (undoStack.isEmpty()) {
             return;

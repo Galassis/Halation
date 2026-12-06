@@ -1,12 +1,12 @@
 package it.galassio;
 
-import it.galassio.io.ProjectIO;
-import it.galassio.model.LayerModel;
-import it.galassio.model.ProjectModel;
-import it.galassio.ui.AdjustmentPanel;
-import it.galassio.ui.ColorWheelsPanel;
-import it.galassio.ui.LayerPanel;
-import it.galassio.ui.ViewerPane;
+import it.galassio.io.CatalogIO;
+import it.galassio.model.CatalogModel;
+import it.galassio.model.PhotoModel;
+import it.galassio.ui.ExportDialog;
+import it.galassio.ui.StartScreen;
+import it.galassio.ui.develop.DevelopView;
+import it.galassio.ui.develop.LibraryView;
 import it.galassio.ui.WindowResizer;
 import it.galassio.undo.SimpleAction;
 import it.galassio.undo.UndoManager;
@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Optional;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -24,7 +23,6 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
@@ -44,19 +42,26 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
 public final class HalationApp extends Application {
-    private final ProjectModel project = new ProjectModel();
+    private final CatalogModel catalog = new CatalogModel();
     private final UndoManager undoManager = new UndoManager();
     private final Label status = new Label("No project");
     private Stage stage;
     private double dragX;
     private double dragY;
     private boolean dragging;
+    private HBox caption;
+    private MenuBar menuBar;
+    private StackPane contentStack;
+    private BorderPane root;
+    private DevelopView develop;
+    private boolean inLibrary;
 
     public static void main(String[] args) {
         launch(args);
@@ -71,26 +76,18 @@ public final class HalationApp extends Application {
             stage.getIcons().add(Branding.applicationIcon());
         }
 
-        BorderPane root = new BorderPane();
-        HBox caption = createCaption();
-        root.setTop(caption);
-        LayerPanel layerPanel = new LayerPanel(project, undoManager, this::openImages);
-        layerPanel.setRenameHandler(this::renameLayer);
-        AdjustmentPanel adjustmentPanel = new AdjustmentPanel(project, undoManager);
-        root.setLeft(layerPanel);
-        BorderPane editor = new BorderPane(new ViewerPane(project));
-        editor.setBottom(new ColorWheelsPanel(project, undoManager));
-        root.setCenter(editor);
-        root.setRight(adjustmentPanel);
-        root.setBottom(createStatusBar());
-        root.setStyle("-fx-background-color: " + Theme.rgb(Theme.BACKGROUND) + ";"
+        // Build the caption bar (always visible)
+        caption = createCaption();
+
+        // Content stack switches between start screen and workspaces
+        contentStack = new StackPane();
+        contentStack.setStyle("-fx-background-color: " + Theme.rgb(Theme.BACKGROUND) + ";"
                 + "-fx-border-color: " + Theme.rgb(Theme.BORDER) + ";"
                 + "-fx-border-width: 1;");
-        installDropTarget(root);
 
-        project.nameProperty().addListener((obs, oldValue, newValue) -> updateTitle());
-        project.projectPathProperty().addListener((obs, oldValue, newValue) -> updateStatus());
-        project.activeLayerProperty().addListener((obs, oldValue, newValue) -> updateStatus());
+        root = new BorderPane();
+        root.setTop(caption);
+        root.setCenter(contentStack);
 
         Scene scene = new Scene(root, 1420, 900);
         Theme.applyGlobalCSS(scene);
@@ -105,12 +102,8 @@ public final class HalationApp extends Application {
             WindowResizer.install(stage, scene);
         }
 
-        List<String> args = getParameters().getRaw();
-        if (!args.isEmpty()) {
-            Platform.runLater(() -> openPath(Path.of(args.get(0))));
-        } else {
-            Platform.runLater(() -> showNewProjectDialog(false));
-        }
+        // Show start screen on launch
+        showStartScreen();
     }
 
     private HBox createCaption() {
@@ -130,7 +123,7 @@ public final class HalationApp extends Application {
             caption.getChildren().add(logo);
         }
 
-        MenuBar menuBar = new MenuBar();
+        menuBar = new MenuBar();
         menuBar.setStyle("-fx-background-color: transparent; -fx-padding: 0 4 0 4;");
 
         Menu file = new Menu("File");
@@ -139,10 +132,21 @@ public final class HalationApp extends Application {
         Menu edit = new Menu("Edit");
         edit.getItems().setAll(
             item("Undo", undoManager::undo),
-            item("Redo", undoManager::redo)
+            item("Redo", undoManager::redo),
+            new SeparatorMenuItem(),
+            item("Copy Settings", () -> { if (develop != null) develop.copySettings(); }),
+            item("Paste Settings", () -> { if (develop != null) develop.pasteSettings(); }),
+            item("Auto Tone", () -> { if (develop != null) develop.autoTone(); }),
+            item("Reset All Settings", () -> { if (develop != null) develop.resetAll(); })
         );
 
-        menuBar.getMenus().addAll(file, edit);
+        Menu view = new Menu("View");
+        view.getItems().setAll(
+            item("Library", this::showLibrary),
+            item("Develop", this::showDevelop)
+        );
+
+        menuBar.getMenus().addAll(file, edit, view);
 
         Region leftSpacer = new Region();
         HBox.setHgrow(leftSpacer, Priority.ALWAYS);
@@ -200,17 +204,92 @@ public final class HalationApp extends Application {
         return btn;
     }
 
+    // ============== Screen Navigation ==============
+
+    private void showStartScreen() {
+        contentStack.getChildren().clear();
+        menuBar.setVisible(false);
+
+        StartScreen startScreen = new StartScreen(stage, new StartScreen.StartScreenHandler() {
+            @Override
+            public void onNewProject() {
+                showNewProjectDialog(true);
+            }
+
+            @Override
+            public void onOpenFile() {
+                openFile();
+            }
+
+            @Override
+            public void onImportPhotos() {
+                catalog.clear();
+                undoManager.clear();
+                catalog.nameProperty().set("Untitled Project");
+                catalog.projectPathProperty().set(null);
+                showLibrary();
+                openImages();
+            }
+
+            @Override
+            public void onOpenRecent(Path path) {
+                openPath(path);
+            }
+        });
+        installDropTarget(startScreen);
+        contentStack.getChildren().add(startScreen);
+    }
+
+    private void showImageWorkspace() {
+        if (catalog.photos().isEmpty()) {
+            showLibrary();
+            Platform.runLater(() -> {
+                if (catalog.photos().isEmpty() && catalog.projectPathProperty().get() == null) {
+                    showNewProjectDialog(false);
+                }
+            });
+        } else if (inLibrary) {
+            showLibrary();
+        } else {
+            showDevelop();
+        }
+    }
+
+    private void installWorkspace(javafx.scene.Node view, boolean photosPage) {
+        contentStack.getChildren().clear();
+        menuBar.setVisible(true);
+        BorderPane workspace = new BorderPane(view);
+        workspace.setBottom(createStatusBar(photosPage));
+        installDropTarget(workspace);
+        catalog.nameProperty().addListener((obs, oldValue, newValue) -> updateTitle());
+        contentStack.getChildren().add(workspace);
+        updateStatus();
+    }
+
+    private void showLibrary() {
+        inLibrary = true;
+        develop = null;
+        installWorkspace(new LibraryView(catalog, this::openImages, photo -> showDevelop()), true);
+    }
+
+    private void showDevelop() {
+        inLibrary = false;
+        develop = new DevelopView(stage, catalog, undoManager, this::openImages,
+                () -> ExportDialog.show(stage, catalog), this::showLibrary);
+        installWorkspace(develop, false);
+    }
+
     private List<MenuItem> createFileMenuItems() {
-        MenuItem fresh = item("New...", () -> showNewProjectDialog(true));
+        MenuItem home = item("Main Menu / Home", this::showStartScreen);
+        MenuItem fresh = item("New Project...", () -> showNewProjectDialog(true));
         MenuItem open = item("Open...", this::openFile);
-        Menu recent = new Menu("Open Recent");
-        recent.setDisable(true);
-        MenuItem close = item("Close", this::closeProject);
         MenuItem save = item("Save", this::saveProject);
-        MenuItem rename = item("Rename", this::renameProject);
-        MenuItem quit = item("Quit", Platform::exit);
         MenuItem saveAs = item("Save As...", this::saveProjectAs);
-        return List.of(fresh, open, recent, close, save, rename, quit, new SeparatorMenuItem(), saveAs);
+        MenuItem imp = item("Import Photos...", this::openImages);
+        MenuItem export = item("Export...", () -> ExportDialog.show(stage, catalog));
+        MenuItem quit = item("Quit", Platform::exit);
+        return List.of(home, new SeparatorMenuItem(), fresh, open, save, saveAs, new SeparatorMenuItem(), imp, export,
+                new SeparatorMenuItem(), quit);
     }
 
     private MenuItem item(String label, Runnable action) {
@@ -219,14 +298,41 @@ public final class HalationApp extends Application {
         return item;
     }
 
-    private HBox createStatusBar() {
-        HBox bar = new HBox(status);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.setPadding(new Insets(4, 10, 4, 10));
+    private HBox createStatusBar(boolean photosPage) {
+        HBox bar = new HBox(12);
+        bar.setAlignment(Pos.CENTER);
+        bar.setPadding(new Insets(6, 12, 6, 12));
         bar.setStyle("-fx-background-color: " + Theme.rgb(Theme.CHROME) + ";"
                 + "-fx-border-color: " + Theme.rgb(Theme.BORDER) + " transparent transparent transparent;");
         status.setStyle(labelStyle(11, Theme.TEXT_MUTED, false));
+        status.setMaxWidth(420);
+
+        Region left = new Region();
+        HBox.setHgrow(left, Priority.ALWAYS);
+        Region right = new Region();
+        HBox.setHgrow(right, Priority.ALWAYS);
+
+        Button homePage = pageButton("Home", false, this::showStartScreen);
+        Button photos = pageButton("Photos", photosPage, this::showLibrary);
+        Button dev = pageButton("Develop", !photosPage, this::showDevelop);
+        Button deliver = pageButton("Export", false, () -> ExportDialog.show(stage, catalog));
+        HBox pageNav = new HBox(6, photos, dev, deliver);
+        pageNav.setAlignment(Pos.CENTER);
+
+        bar.getChildren().addAll(homePage, status, left, pageNav, right);
         return bar;
+    }
+
+    private Button pageButton(String label, boolean selected, Runnable action) {
+        Button b = new Button(label);
+        b.setFocusTraversable(false);
+        if (selected) {
+            b.setStyle("-fx-background-color: " + Theme.rgb(Theme.ACCENT) + "; -fx-text-fill: white; -fx-padding: 5 18 5 18;");
+        } else {
+            b.setStyle("-fx-padding: 5 18 5 18;");
+        }
+        b.setOnAction(e -> action.run());
+        return b;
     }
 
     private void installShortcuts(Scene scene) {
@@ -236,6 +342,11 @@ public final class HalationApp extends Application {
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN), this::saveProject);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.CONTROL_DOWN), this::openFile);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN), () -> showNewProjectDialog(true));
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.E, KeyCombination.CONTROL_DOWN), () -> ExportDialog.show(stage, catalog));
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.I, KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN), this::openImages);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.C, KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN), () -> { if (develop != null) develop.copySettings(); });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.V, KeyCombination.CONTROL_DOWN, KeyCombination.SHIFT_DOWN), () -> { if (develop != null) develop.pasteSettings(); });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.U, KeyCombination.CONTROL_DOWN), () -> { if (develop != null) develop.autoTone(); });
     }
 
     private void showNewProjectDialog(boolean clearAfterCreate) {
@@ -243,13 +354,11 @@ public final class HalationApp extends Application {
         Theme.styleDialog(dialog);
         dialog.initOwner(stage);
         dialog.setTitle("New Project");
-        dialog.setHeaderText("Create a Halation project");
+        dialog.setHeaderText("Create a Halation project (working colour space: sRGB)");
         ButtonType create = new ButtonType("Create Project", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(create, ButtonType.CANCEL);
-        TextField name = new TextField(project.nameProperty().get());
+        TextField name = new TextField(catalog.nameProperty().get());
         TextField location = new TextField(defaultProjectFolder().toString());
-        ComboBox<String> color = new ComboBox<>(FXCollections.observableArrayList("Rec.709 Gamma 2.4", "sRGB", "Display P3"));
-        color.getSelectionModel().selectFirst();
         GridPane grid = new GridPane();
         grid.setHgap(10);
         grid.setVgap(10);
@@ -257,8 +366,6 @@ public final class HalationApp extends Application {
         grid.add(name, 1, 0);
         grid.add(dialogLabel("Location"), 0, 1);
         grid.add(location, 1, 1);
-        grid.add(dialogLabel("Color"), 0, 2);
-        grid.add(color, 1, 2);
         dialog.getDialogPane().setContent(grid);
         dialog.setResultConverter(type -> type == create
                 ? new ProjectSpec(name.getText().trim().isBlank() ? "Untitled Project" : name.getText().trim(),
@@ -267,21 +374,27 @@ public final class HalationApp extends Application {
         Optional<ProjectSpec> result = dialog.showAndWait();
         result.ifPresent(spec -> {
             if (clearAfterCreate) {
-                project.clear();
+                catalog.clear();
+                undoManager.clear();
             }
-            project.nameProperty().set(spec.name());
-            project.projectPathProperty().set(spec.location().resolve(safeFileName(spec.name()) + "." + ProjectIO.EXTENSION));
+            catalog.nameProperty().set(spec.name());
+            catalog.projectPathProperty().set(spec.location().resolve(safeFileName(spec.name()) + "." + CatalogIO.EXTENSION));
+            if (clearAfterCreate) {
+                showLibrary();
+            }
             updateStatus();
         });
     }
+
+    private static final String[] IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff"};
 
     private void openFile() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Open");
         chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Halation project or image", "*.hproj", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"),
+                new FileChooser.ExtensionFilter("Halation project or image", "*.hproj", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.tif", "*.tiff"),
                 new FileChooser.ExtensionFilter("Halation project", "*.hproj"),
-                new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"));
+                new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.tif", "*.tiff"));
         File file = chooser.showOpenDialog(stage);
         if (file != null) {
             openPath(file.toPath());
@@ -290,8 +403,8 @@ public final class HalationApp extends Application {
 
     private void openImages() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Import images");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"));
+        chooser.setTitle("Import photos");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.tif", "*.tiff"));
         List<File> files = chooser.showOpenMultipleDialog(stage);
         if (files != null) {
             importFiles(files);
@@ -299,13 +412,21 @@ public final class HalationApp extends Application {
     }
 
     private void openPath(Path path) {
-        if (path.toString().toLowerCase().endsWith("." + ProjectIO.EXTENSION)) {
+        if (path.toString().toLowerCase().endsWith("." + CatalogIO.EXTENSION)) {
             try {
-                ProjectIO.load(project, path);
+                CatalogIO.load(catalog, path);
+                it.galassio.io.RecentProjects.add(path);
+                undoManager.clear();
+                inLibrary = false;
+                if (catalog.photos().isEmpty()) {
+                    showLibrary();
+                } else {
+                    showDevelop();
+                }
                 updateTitle();
                 updateStatus();
             } catch (Exception exception) {
-                showInfo("Open failed", "Halation could not open this project.");
+                showInfo("Open failed", "Halation could not open this project: " + exception.getMessage());
             }
             return;
         }
@@ -315,85 +436,52 @@ public final class HalationApp extends Application {
     }
 
     private void importFiles(List<File> files) {
-        files.stream().filter(this::isImage).forEach(file -> {
-            LayerModel layer = LayerModel.fromPath(file.toPath());
-            undoManager.run(new SimpleAction(() -> project.removeLayer(layer), () -> project.addLayer(layer)));
-        });
+        List<File> images = files.stream().filter(this::isImage).toList();
+        for (File file : images) {
+            PhotoModel photo = new PhotoModel(file.toPath());
+            int index = catalog.photos().size();
+            undoManager.run(new SimpleAction(() -> catalog.remove(photo), () -> catalog.add(index, photo)));
+        }
+        if (!images.isEmpty() && develop == null && !inLibrary) {
+            showDevelop();
+        }
         updateStatus();
     }
 
     private void saveProject() {
-        if (project.projectPathProperty().get() == null) {
+        if (catalog.projectPathProperty().get() == null) {
             saveProjectAs();
             return;
         }
-        writeProject(project.projectPathProperty().get());
+        writeProject(catalog.projectPathProperty().get());
     }
 
     private void saveProjectAs() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Save Halation project");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Halation project", "*.hproj"));
-        chooser.setInitialFileName(safeFileName(project.nameProperty().get()) + "." + ProjectIO.EXTENSION);
+        chooser.setInitialFileName(safeFileName(catalog.nameProperty().get()) + "." + CatalogIO.EXTENSION);
         File file = chooser.showSaveDialog(stage);
         if (file != null) {
-            writeProject(ensureExtension(file.toPath(), ProjectIO.EXTENSION));
+            writeProject(ensureExtension(file.toPath(), CatalogIO.EXTENSION));
         }
     }
 
     private void writeProject(Path path) {
         try {
-            ProjectIO.save(project, path);
+            CatalogIO.save(catalog, path);
+            it.galassio.io.RecentProjects.add(path);
             updateStatus();
         } catch (Exception exception) {
-            showInfo("Save failed", "Halation could not save this project.");
+            showInfo("Save failed", "Halation could not save this project: " + exception.getMessage());
         }
-    }
-
-    private void closeProject() {
-        project.clear();
-        project.nameProperty().set("Untitled Project");
-        project.projectPathProperty().set(null);
-        updateStatus();
-    }
-
-    private void renameProject() {
-        TextInputDialog dialog = new TextInputDialog(project.nameProperty().get());
-        Theme.styleDialog(dialog);
-        dialog.initOwner(stage);
-        dialog.setTitle("Rename Project");
-        dialog.setHeaderText("Rename project");
-        dialog.setContentText("Name");
-        dialog.showAndWait().ifPresent(name -> {
-            String oldName = project.nameProperty().get();
-            String newName = name.trim();
-            if (!newName.isBlank() && !oldName.equals(newName)) {
-                undoManager.run(new SimpleAction(() -> project.nameProperty().set(oldName), () -> project.nameProperty().set(newName)));
-            }
-        });
-    }
-
-    private void renameLayer(LayerModel layer) {
-        TextInputDialog dialog = new TextInputDialog(layer.nameProperty().get());
-        Theme.styleDialog(dialog);
-        dialog.initOwner(stage);
-        dialog.setTitle("Rename Layer");
-        dialog.setHeaderText("Rename layer");
-        dialog.setContentText("Name");
-        dialog.showAndWait().ifPresent(name -> {
-            String oldName = layer.nameProperty().get();
-            String newName = name.trim();
-            if (!newName.isBlank() && !oldName.equals(newName)) {
-                undoManager.run(new SimpleAction(() -> layer.nameProperty().set(oldName), () -> layer.nameProperty().set(newName)));
-            }
-        });
     }
 
     private void installDropTarget(javafx.scene.Node node) {
         node.setOnDragOver(event -> {
             Dragboard board = event.getDragboard();
             if (board.hasFiles() && board.getFiles().stream().anyMatch(file -> isImage(file)
-                    || file.getName().toLowerCase().endsWith("." + ProjectIO.EXTENSION))) {
+                    || file.getName().toLowerCase().endsWith("." + CatalogIO.EXTENSION))) {
                 event.acceptTransferModes(TransferMode.COPY);
             }
             event.consume();
@@ -402,7 +490,7 @@ public final class HalationApp extends Application {
             Dragboard board = event.getDragboard();
             if (board.hasFiles()) {
                 Optional<File> projectFile = board.getFiles().stream()
-                        .filter(file -> file.getName().toLowerCase().endsWith("." + ProjectIO.EXTENSION))
+                        .filter(file -> file.getName().toLowerCase().endsWith("." + CatalogIO.EXTENSION))
                         .findFirst();
                 if (projectFile.isPresent()) {
                     openPath(projectFile.get().toPath());
@@ -417,18 +505,25 @@ public final class HalationApp extends Application {
 
     private boolean isImage(File file) {
         String name = file.getName().toLowerCase();
-        return file.isFile() && (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
-                || name.endsWith(".bmp") || name.endsWith(".gif"));
+        if (!file.isFile()) {
+            return false;
+        }
+        for (String ext : IMAGE_EXT) {
+            if (name.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void updateTitle() {
-        stage.setTitle(project.nameProperty().get() + " - Halation");
+        stage.setTitle(catalog.nameProperty().get() + " - Halation");
     }
 
     private void updateStatus() {
-        String path = project.projectPathProperty().get() == null ? "Unsaved" : project.projectPathProperty().get().getFileName().toString();
-        String layer = project.activeLayerProperty().get() == null ? "No layer" : project.activeLayerProperty().get().nameProperty().get();
-        status.setText(project.nameProperty().get() + "  \u00B7  " + path + "  \u00B7  " + layer);
+        String path = catalog.projectPathProperty().get() == null ? "Unsaved" : catalog.projectPathProperty().get().getFileName().toString();
+        String photo = catalog.activeProperty().get() == null ? "No photo" : catalog.activeProperty().get().nameProperty().get();
+        status.setText(catalog.nameProperty().get() + "  \u00B7  " + path + "  \u00B7  " + catalog.photos().size() + " photos  \u00B7  " + photo);
         updateTitle();
     }
 

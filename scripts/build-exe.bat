@@ -29,7 +29,7 @@ mkdir "%INPUT%"
 mkdir "%INPUT%\lib"
 if not exist "%DIST%" mkdir "%DIST%"
 
-set "CLASSPATH=%LIB%\javafx-base-%FX_VERSION%-win.jar;%LIB%\javafx-graphics-%FX_VERSION%-win.jar;%LIB%\javafx-controls-%FX_VERSION%-win.jar;%LIB%\javafx-customcaption-%CC_VERSION%.jar"
+set "CLASSPATH=%LIB%\javafx-base-%FX_VERSION%-win.jar;%LIB%\javafx-graphics-%FX_VERSION%-win.jar;%LIB%\javafx-controls-%FX_VERSION%-win.jar;%LIB%\javafx-media-%FX_VERSION%-win.jar;%LIB%\javafx-customcaption-%CC_VERSION%.jar"
 
 powershell -NoProfile -Command "Get-ChildItem -Recurse -Filter *.java src\main\java | ForEach-Object { '\"' + ($_.FullName -replace '\\','/') + '\"' } | Set-Content -LiteralPath '%OUT%\sources.txt'"
 "%JAVAC%" --release 26 -encoding UTF-8 -cp "%CLASSPATH%" -d "%CLASSES%" @"%OUT%\sources.txt"
@@ -44,9 +44,10 @@ if errorlevel 1 exit /b %errorlevel%
 copy "%LIB%\javafx-base-%FX_VERSION%-win.jar" "%INPUT%\lib\" >nul
 copy "%LIB%\javafx-graphics-%FX_VERSION%-win.jar" "%INPUT%\lib\" >nul
 copy "%LIB%\javafx-controls-%FX_VERSION%-win.jar" "%INPUT%\lib\" >nul
+copy "%LIB%\javafx-media-%FX_VERSION%-win.jar" "%INPUT%\lib\" >nul
 copy "%LIB%\javafx-customcaption-%CC_VERSION%.jar" "%INPUT%\lib\" >nul
 
-"%JPACKAGE%" --type app-image --name Halation --input "%INPUT%" --main-jar Halation.jar --main-class it.galassio.HalationLauncher --dest "%DIST%" --vendor Galassio --app-version 0.1.0 --icon "Logo\Halation.ico" --file-associations "packaging\hproj.properties" --java-options "--enable-native-access=ALL-UNNAMED"
+"%JPACKAGE%" --type app-image --name Halation --input "%INPUT%" --main-jar Halation.jar --main-class it.galassio.HalationLauncher --dest "%DIST%" --vendor Galassio --app-version 0.1.0 --icon "Logo\Halation.ico" --file-associations "packaging\hproj.properties" --java-options "--enable-native-access=ALL-UNNAMED" --java-options "-Xmx4g"
 if errorlevel 1 exit /b %errorlevel%
 
 echo.

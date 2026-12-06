@@ -13,11 +13,11 @@ if not exist "%LIB%\javafx-customcaption-%CC_VERSION%.jar" powershell -NoProfile
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"
 
-set "CLASSPATH=%OUT%;%LIB%\javafx-base-%FX_VERSION%-win.jar;%LIB%\javafx-graphics-%FX_VERSION%-win.jar;%LIB%\javafx-controls-%FX_VERSION%-win.jar;%LIB%\javafx-customcaption-%CC_VERSION%.jar"
+set "CLASSPATH=%OUT%;%LIB%\javafx-base-%FX_VERSION%-win.jar;%LIB%\javafx-graphics-%FX_VERSION%-win.jar;%LIB%\javafx-controls-%FX_VERSION%-win.jar;%LIB%\javafx-media-%FX_VERSION%-win.jar;%LIB%\javafx-customcaption-%CC_VERSION%.jar"
 
 powershell -NoProfile -Command "Get-ChildItem -Recurse -Filter *.java src\main\java | ForEach-Object { '\"' + ($_.FullName -replace '\\','/') + '\"' } | Set-Content -LiteralPath '%OUT%\sources.txt'"
 "%JAVAC%" --release 26 -encoding UTF-8 -cp "%CLASSPATH%" -d "%OUT%" @"%OUT%\sources.txt"
 if errorlevel 1 exit /b %errorlevel%
 
-java --enable-native-access=ALL-UNNAMED -cp "%CLASSPATH%" it.galassio.HalationLauncher
+java -Xmx4g --enable-native-access=ALL-UNNAMED -cp "%CLASSPATH%" it.galassio.HalationLauncher
 popd
