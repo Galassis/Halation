@@ -23,3 +23,5 @@ scripts\build-exe.bat
 ```
 
 The packaged application is written to `dist\Halation`.
+
+Not implemented yet: RAW import, EXIF panel, local masks, command palette, reference-image colour match, FFmpeg video export (the video editor is still preview-only).
